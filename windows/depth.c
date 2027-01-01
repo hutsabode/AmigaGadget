@@ -21,7 +21,7 @@
 #include <wchar.h>
 
 #define NAME L"AmigaGadget"
-#define VERSION L"1.0.4"
+#define VERSION L"1.0.5"
 #define BUTTON_CLASS L"DepthGadgetButton"
 #define SETTINGS_CLASS L"DepthGadgetSettings"
 #define FIRST_NAME L"Depth Gadget"              /* what it was called until 1.0.1. The settings are still kept under it, so that an update finds them */
@@ -36,7 +36,7 @@
 
 enum { CORNER, BAR, FULL, SCALE, DISTANCE, SETTINGS };
 static const WCHAR *const names[SETTINGS] = {L"Corner", L"Bar", L"FullScreen", L"Size", L"Distance"};
-static const int lowest[SETTINGS] = {0, 0, 0, 50, 0}, highest[SETTINGS] = {1, 1, 1, 400, 4000};
+static const int lowest[SETTINGS] = {0, 0, 0, 1, 0}, highest[SETTINGS] = {1, 1, 1, 2000, 4000};
 static int settings[SETTINGS] = {1, 1, 1, 100, 240};
 
 typedef struct {
@@ -48,7 +48,7 @@ typedef struct {
 static Button buttons[BUTTONS];
 static HINSTANCE me;
 static HWND panel, boxes[SETTINGS], start_box, report_box, copy_button;
-static HFONT font, mono;
+static HFONT font, mono, big;
 static WCHAR notes[LINES][300];
 static int note_count;
 
@@ -289,9 +289,13 @@ static int full_screen_on(HMONITOR monitor) {
     return find_piles(monitor, first, 1) && is_full(first[0].members[0], monitor);
 }
 
+/* Any size is possible, but none beyond the monitor, and none that is nothing. */
+static int within(int n, int most) { return n > most ? most : n < 1 ? 1 : n; }
+
 static BOOL CALLBACK each_monitor(HMONITOR monitor, HDC dc, LPRECT all, LPARAM unused) {
     (void)dc; (void)unused;
-    int dpi = dpi_of(monitor), w = MulDiv(WIDE * settings[SCALE] / 100, dpi, 96), h = MulDiv(HIGH * settings[SCALE] / 100, dpi, 96), x = all->right - w - MulDiv(settings[DISTANCE], dpi, 96);
+    int dpi = dpi_of(monitor), w = within(MulDiv(WIDE * settings[SCALE], dpi, 9600), all->right - all->left),
+        h = within(MulDiv(HIGH * settings[SCALE], dpi, 9600), all->bottom - all->top), x = all->right - w - MulDiv(settings[DISTANCE], dpi, 96);
     if (x < all->left) x = all->left;
     RECT at = {x, all->top, x + w, all->top + h};
     POINT mouse;
@@ -308,11 +312,14 @@ static void on_bar(HWND bar) {
     HMONITOR monitor = MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST);
     MONITORINFO m = {sizeof m};
     GetMonitorInfoW(monitor, &m);
-    int h = r.bottom - r.top, w = h * WIDE / HIGH;
-    if (r.right - r.left < 4 * h) return;       /* an upright one, which Windows 10 can have, is too narrow */
+    /* At 100 % it is as high as the taskbar. A larger one rises over the taskbar's inner edge, because Windows' taskbar can't get higher */
+    int thick = r.bottom - r.top, h = within(thick * settings[SCALE] / 100, m.rcMonitor.bottom - m.rcMonitor.top);
+    if (r.right - r.left < 4 * thick) return;   /* an upright one, which Windows 10 can have, is too narrow */
     HWND corner = FindWindowExW(bar, NULL, L"TrayNotifyWnd", NULL);
-    int right = corner && GetWindowRect(corner, &tray) && tray.left > r.left + w && tray.left < r.right ? tray.left : r.right - MulDiv(ABOUT_CLOCK, dpi_of(monitor), 96);
-    RECT at = {right - w, r.top, right, r.bottom};
+    int right = corner && GetWindowRect(corner, &tray) && tray.left > r.left + 2 * thick && tray.left < r.right ? tray.left : r.right - MulDiv(ABOUT_CLOCK, dpi_of(monitor), 96);
+    int w = within(h * WIDE / HIGH, right - r.left);
+    RECT at = {right - w, r.bottom - h, right, r.bottom};
+    if (r.top <= m.rcMonitor.top && r.bottom < m.rcMonitor.bottom) { at.top = r.top; at.bottom = r.top + h; }  /* a taskbar at the top, which Windows 10 can have */
     /* A taskbar that hides itself leaves only a line at the edge. The button goes with it. */
     int there = r.top < m.rcMonitor.bottom - 6 && r.bottom > m.rcMonitor.top + 6;
     put(monitor, bar, at, there && !full_screen_on(monitor));
@@ -407,7 +414,7 @@ static const WCHAR *make_report(void) {
     return r.text;
 }
 
-enum { ID_BOX = 100, ID_START = 120, ID_REPORT, ID_COPY, ID_QUIT };
+enum { ID_BOX = 100, ID_START = 120, ID_REPORT, ID_COPY, ID_QUIT, ID_APPLY };
 
 static void copy_report(HWND w) {
     const WCHAR *text = make_report();
@@ -432,7 +439,7 @@ static HWND add(const WCHAR *class, const WCHAR *text, DWORD style, int id) {
     return w;
 }
 
-static HWND words[2], quit_button, show_button;
+static HWND words[2], quit_button, show_button, apply_button, said;
 
 static void arrange_settings(int dpi) {
     RECT r;
@@ -440,7 +447,9 @@ static void arrange_settings(int dpi) {
 #define PX(n) MulDiv(n, dpi, 96)
     if (font) DeleteObject(font);
     if (mono) DeleteObject(mono);
+    if (big) DeleteObject(big);
     font = CreateFontW(-PX(18), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    big = CreateFontW(-PX(24), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     mono = CreateFontW(-PX(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
     HWND rows[] = {boxes[CORNER], boxes[BAR], boxes[FULL], start_box};
     int y = PX(14), wide = r.right - PX(32);
@@ -450,17 +459,58 @@ static void arrange_settings(int dpi) {
         MoveWindow(words[i], PX(118), y + PX(4), wide - PX(102), PX(28), TRUE);
     }
     y += PX(8);
+    MoveWindow(apply_button, PX(16), y, PX(180), PX(56), TRUE);
+    MoveWindow(said, PX(212), y, wide - PX(196), PX(60), TRUE);
+    y += PX(72);
     MoveWindow(show_button, PX(16), y, PX(160), PX(40), TRUE);
     MoveWindow(copy_button, PX(188), y, PX(110), PX(40), TRUE);
     MoveWindow(quit_button, PX(310), y, PX(110), PX(40), TRUE);
     y += PX(52);
     MoveWindow(report_box, PX(16), y, wide, r.bottom - y - PX(16), TRUE);
-    for (HWND w = GetWindow(panel, GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) SendMessageW(w, WM_SETFONT, (WPARAM)(w == report_box ? mono : font), TRUE);
+    for (HWND w = GetWindow(panel, GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) SendMessageW(w, WM_SETFONT, (WPARAM)(w == report_box ? mono : w == apply_button ? big : font), TRUE);
+}
+
+/* Nothing counts before Apply is pressed, or Enter: on the way to a number such as 175 there are 1 and 17. What the window shows now, or -1 for a number that isn't possible: */
+static int shown_in(int what) {
+    BOOL is = FALSE;
+    if (what < SCALE) return SendMessageW(boxes[what], BM_GETCHECK, 0, 0) == BST_CHECKED;
+    int v = (int)GetDlgItemInt(panel, ID_BOX + what, &is, FALSE);
+    return is && v >= lowest[what] && v <= highest[what] ? v : -1;
+}
+
+/* The line beside Apply. applied: it was just pressed. */
+static void tell_change(int applied) {
+    WCHAR text[320], sizes[120] = L"";
+    int size = shown_in(SCALE), start = SendMessageW(start_box, BM_GETCHECK, 0, 0) == BST_CHECKED, same = start == starts(), wrong = size < 0 || shown_in(DISTANCE) < 0;
+    for (int i = 0; i < SETTINGS; i++) same &= shown_in(i) == settings[i];
+    const WCHAR *careful = size > 0 && size < 50 ? L" Careful: a button this small is hard to see and to hit." : size > 400 ? L" Careful: a button this large covers much of the screen." : L"";
+    for (int i = 0; i < BUTTONS; i++) if (buttons[i].w && buttons[i].shown) {       /* every size only once. With several monitors, most are the same */
+        WCHAR one[40];
+        _snwprintf(one, 39, L"%ls %ld \u00d7 %ld", buttons[i].bar ? L"taskbar" : L"corner", buttons[i].at.right - buttons[i].at.left, buttons[i].at.bottom - buttons[i].at.top);
+        one[39] = 0;
+        if (!wcsstr(sizes, one) && wcslen(sizes) + wcslen(one) < 110) { if (*sizes) wcscat(sizes, L", "); wcscat(sizes, one); }
+    }
+    if (wrong) _snwprintf(text, 319, L"The size goes from %d to %d, and the distance from %d to %d.", lowest[SCALE], highest[SCALE], lowest[DISTANCE], highest[DISTANCE]);
+    else if (applied) _snwprintf(text, 319, L"Applied. The buttons are now: %ls.%ls", *sizes ? sizes : L"not shown", careful);
+    else if (same) *text = 0;
+    else _snwprintf(text, 319, L"Not applied yet.%ls", careful);
+    text[319] = 0;
+    SetWindowTextW(said, text);
+}
+
+static void apply(void) {
+    int start = SendMessageW(start_box, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    for (int i = 0; i < SETTINGS; i++) if (shown_in(i) >= 0) settings[i] = shown_in(i);      /* a number that isn't possible changes nothing, and the line says so */
+    save();
+    if (start != starts()) set_start(start);
+    place_buttons();
+    tell_change(1);
 }
 
 static int filling;                             /* the fields are being filled by the program, so their changes aren't the person's */
 
-static void show_settings(void) {
+/* Puts what counts now into the fields. Also right after the start: nobody may press Apply on empty ones. */
+static void fill_settings(void) {
     WCHAR text[16];
     filling = 1;
     for (int i = 0; i < SETTINGS; i++) {
@@ -468,8 +518,18 @@ static void show_settings(void) {
         else { _snwprintf(text, 15, L"%d", settings[i]); SetWindowTextW(boxes[i], text); }
     }
     SendMessageW(start_box, BM_SETCHECK, starts(), 0);
+    SetWindowTextW(said, L"");
     filling = 0;
-    ShowWindow(panel, IsIconic(panel) ? SW_RESTORE : SW_SHOW);
+}
+
+static void show_settings(void) {
+    if (IsWindowVisible(panel)) {               /* it is open already, and may have changes that aren't applied yet. Those stay */
+        if (IsIconic(panel)) ShowWindow(panel, SW_RESTORE);
+        SetForegroundWindow(panel);
+        return;
+    }
+    fill_settings();
+    ShowWindow(panel, SW_SHOW);
     SetForegroundWindow(panel);
 }
 
@@ -486,8 +546,10 @@ static LRESULT CALLBACK panel_proc(HWND w, UINT message, WPARAM a, LPARAM b) {
         start_box = add(L"BUTTON", L"Start with Windows", BS_AUTOCHECKBOX | WS_TABSTOP, ID_START);
         boxes[SCALE] = add(L"EDIT", L"", ES_NUMBER | WS_TABSTOP, ID_BOX + SCALE);
         boxes[DISTANCE] = add(L"EDIT", L"", ES_NUMBER | WS_TABSTOP, ID_BOX + DISTANCE);
-        words[0] = add(L"STATIC", L"Size in percent, 50 to 400", 0, 0);
+        words[0] = add(L"STATIC", L"Size in percent, of all buttons", 0, 0);
         words[1] = add(L"STATIC", L"Distance from the right edge. A small one can cover the close button", 0, 0);
+        apply_button = add(L"BUTTON", L"Apply", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_APPLY);       /* Enter presses it, too */
+        said = add(L"STATIC", L"", 0, 0);
         show_button = add(L"BUTTON", L"Debug report", WS_TABSTOP, ID_REPORT);
         copy_button = add(L"BUTTON", L"Copy", WS_TABSTOP, ID_COPY);
         quit_button = add(L"BUTTON", L"Quit", WS_TABSTOP, ID_QUIT);
@@ -506,14 +568,9 @@ static LRESULT CALLBACK panel_proc(HWND w, UINT message, WPARAM a, LPARAM b) {
         if (id == ID_REPORT) SetWindowTextW(report_box, make_report());
         else if (id == ID_COPY) copy_report(w);
         else if (id == ID_QUIT) DestroyWindow(w);
-        else if (id == ID_START) set_start(SendMessageW(start_box, BM_GETCHECK, 0, 0) == BST_CHECKED);
-        else if (what >= 0 && what < SETTINGS && !filling && (what < SCALE || HIWORD(a) == EN_CHANGE)) {
-            int v = what < SCALE ? SendMessageW(boxes[what], BM_GETCHECK, 0, 0) == BST_CHECKED : (int)GetDlgItemInt(w, id, NULL, FALSE);
-            if (v < lowest[what] || v > highest[what]) return 0;                /* a number that isn't typed to its end yet */
-            settings[what] = v;
-            save();
-            place_buttons();
-        }
+        else if (id == ID_APPLY || id == IDOK) apply();
+        else if (id == ID_START) tell_change(0);
+        else if (what >= 0 && what < SETTINGS && !filling && (what < SCALE || HIWORD(a) == EN_CHANGE)) tell_change(0);
         return 0;
     }
     case WM_TIMER: {
@@ -583,8 +640,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE unused, LPWSTR words_given, in
     RegisterClassW(&window);
     POINT zero = {0, 0};
     int dpi = dpi_of(MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY));
-    if (!CreateWindowExW(0, SETTINGS_CLASS, NAME, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, PX(740), PX(620), NULL, NULL, me, NULL)) return 1;
+    if (!CreateWindowExW(0, SETTINGS_CLASS, NAME, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, PX(760), PX(700), NULL, NULL, me, NULL)) return 1;
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT);
+    fill_settings();
     place_buttons();
     if (first || !wcsstr(words_given, L"/quiet")) show_settings();
     MSG m;

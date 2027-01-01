@@ -24,7 +24,7 @@ const WIDTH = 52, HEIGHT = 34;                  // the floating button at 100 %,
 const SHAPE = WIDTH / HEIGHT;                   // in a bar the height is given, and the width follows
 const WINDOW_LIST = 'window-list@gnome-shell-extensions.gcampax.github.com';
 const PATH = '/org/gnome/Shell/Extensions/DepthGadget';
-const FACE = '<node><interface name="org.gnome.Shell.Extensions.DepthGadget"><method name="Report"><arg type="s" direction="out" name="text"/></method></interface></node>';
+const FACE = '<node><interface name="org.gnome.Shell.Extensions.DepthGadget"><method name="Report"><arg type="s" direction="out" name="text"/></method><method name="Sizes"><arg type="s" direction="out" name="text"/></method></interface></node>';
 const GAP = 12;                                 // between this button and the one of a VM, on a VM's monitor
 const COVER = 'virtual-virtman cover';          // the name of virtual-virtman's invisible layers, see _watchCovers()
 const LOG = 60;                                 // how many lines the report keeps
@@ -134,7 +134,13 @@ export default class DepthGadget extends Extension {
         this._timers = new Set();
         this._aside = new Map();                // for a VM's monitor: how far from the right edge the button is, if it had to give way
         const on = (what, signal, then) => this._ids.push([what, what.connect(signal, then)]);
-        on(this._settings, 'changed', () => this._rebuild());
+        // Apply changes one setting after the other. The top bar and all windows below it may move with each, so all of them together count, a moment later
+        on(this._settings, 'changed', () => {
+            this._changed ||= this._after(60, () => {
+                this._changed = 0;
+                this._rebuild();
+            });
+        });
         // Monitors come and go, also those that virtual-virtman adds, and then GNOME and Dash to Panel make their bars anew.
         // At once, because a full-screen program such as Kodi can change the monitor's mode when it starts, and the button shall not come late then. And again once the other bars are there.
         on(Main.layoutManager, 'monitors-changed', () => {
@@ -154,6 +160,7 @@ export default class DepthGadget extends Extension {
             on(global.window_manager, signal, () => this._showSoon());
         for (const signal of ['showing', 'hidden'])
             on(Main.overview, signal, () => this._showSoon());
+        on(global.stage, 'before-paint', () => this._follow());
         for (const property of ['visible', 'y', 'translation-y'])
             on(Main.layoutManager.panelBox, `notify::${property}`, () => this._showSoon());
         on(global.workspace_manager, 'active-workspace-changed', () => this._showSoon());
@@ -174,7 +181,9 @@ export default class DepthGadget extends Extension {
         if (this._later)
             global.compositor.get_laters().remove(this._later);
         this._later = 0;
+        this._changed = this._soon = 0;
         this._clear();
+        this._growBar(0);
         this._bus.unexport();
         this._bus = this._settings = null;
         this._ids = [];
@@ -229,9 +238,13 @@ export default class DepthGadget extends Extension {
         const bars = this._inBars, floating = this._floating;
         this._inBars = [];
         this._floating = [];
-        for (const {button} of bars) {
-            if (!button._gone)                  // otherwise its bar was taken down, and the button with it
-                button.destroy();
+        for (const {button, holder, above} of bars) {
+            if (!button._gone)                  // otherwise its bar was taken down, and the holder with it
+                holder.destroy();
+            if (above) {
+                Main.layoutManager.removeChrome(above);
+                above.destroy();
+            }
         }
         for (const {holder} of floating) {
             Main.layoutManager.removeChrome(holder);
@@ -249,18 +262,94 @@ export default class DepthGadget extends Extension {
         });
     }
 
-    _addToBar(box, height, what, monitor) {
+    // height: of the bar at 100 %. how: what happens when the person wants a larger button than that.
+    //   'up'    the button rises over the upper edge of a bar at the bottom. It covers a little of a window there, and nothing that people click often. Dash to Panel cuts off what is beyond its
+    //           bar, so the button itself lies above the bar then, and only an empty place for it is in there. _follow() keeps the two together.
+    //   'grown' the bar has become higher with it, see _growBar().
+    //   'fits'  the bar is at the top and keeps its height. Below it are the buttons that close a window, so the button only gets wider.
+    _addToBar(box, height, what, monitor, how) {
+        const size = this._settings.get_int('size') / 100, within = (n, most) => Math.max(1, Math.min(Math.round(n), most));
+        // Any size is possible, but none beyond the monitor
+        const high = within(how === 'up' || size < 1 ? height * size : how === 'grown' ? Main.panel.height : height, monitor.height), wide = within(height * SHAPE * size, monitor.width);
         const button = makeButton(this, what, () => monitor.index);
-        button.set_width(Math.round(height * SHAPE));
-        button.connect('destroy', () => (button._gone = true));
-        box.add_child(button);                  // the last place, at the right end
-        this._inBars.push({button, what, monitor});
+        // The bar lays out the holder, which has the bar's height. Within it the button has its own size and may be higher
+        const room = how === 'grown' ? high : height;
+        const holder = new St.Widget({layout_manager: new Clutter.FixedLayout(), width: wide, height: room, x_expand: false, y_expand: false, y_align: Clutter.ActorAlign.CENTER});
+        button.set_size(wide, high);
+        let above = null;
+        if (high > room) {
+            above = new St.Bin({child: button, visible: false});
+            Main.layoutManager.addTopChrome(above);
+        } else {
+            button.set_position(0, how === 'up' ? room - high : 0);
+            holder.add_child(button);
+        }
+        holder.connect('destroy', () => {
+            button._gone = true;
+            above?.hide();
+        });
+        if (what === 'corner')
+            this._place(box, holder);
+        else
+            box.add_child(holder);              // the last place, at the right end
+        this._inBars.push({button, holder, above, what, monitor, wide, high});
+    }
+
+    // Before each picture: a button above a bar goes where its place in the bar is. Nothing tells when a bar slides away or other things in it get wider. It costs almost nothing, and without such
+    // a button nothing at all.
+    _follow() {
+        for (const {button, holder, above, monitor, high} of this._inBars) {
+            if (!above || button._gone)
+                continue;
+            const [x, y] = holder.get_transformed_position(), bottom = y + holder.height;
+            const there = holder.mapped && !monitor.inFullscreen && y + holder.height / 2 < monitor.y + monitor.height;
+            if (there && (above.x !== Math.round(x) || above.y !== Math.round(bottom - high)))
+                above.set_position(Math.round(x), Math.round(bottom - high));
+            if (above.visible !== there)
+                above.visible = there;
+        }
+    }
+
+    // The button as far from the right end of a top bar as the person wants. What fits into that distance, such as the system menu, comes to the right of the button, and the rest of the distance
+    // stays free. So the button never lies on anything, and it is at 0 in the very corner.
+    _place(box, holder) {
+        const distance = this._settings.get_int('bar-distance') * St.ThemeContext.get_for_stage(global.stage).scale_factor, others = box.get_children();
+        let behind = 0, index = others.length;
+        while (index > 0) {
+            const width = others[index - 1].visible ? others[index - 1].get_preferred_width(-1)[1] : 0;
+            if (behind + width > distance)
+                break;
+            behind += width;
+            index--;
+        }
+        if (!distance)
+            index = others.length;
+        holder.set_style(`margin-right: ${Math.round((distance - behind) / St.ThemeContext.get_for_stage(global.stage).scale_factor)}px;`);
+        box.insert_child_at_index(holder, index);
+    }
+
+    // GNOME's top bar gets higher with the button, if the person wants that, and returns to its own height with 0. Windows begin below it, so nothing of them is covered. Returns
+    // its own height.
+    _growBar(size) {
+        if (this._grown)
+            Main.panel.set_height(-1);          // the theme decides again
+        this._grown = false;
+        const own = Main.panel.get_preferred_height(-1)[1];
+        if (!(own > 0))
+            return Main.panel.height;
+        if (size > 1) {
+            this._grown = true;
+            // At most a quarter of the monitor, or hardly any room would be left for windows
+            Main.panel.set_height(Math.round(Math.max(own, Math.min(own * size, Main.layoutManager.primaryMonitor.height / 4))));
+        }
+        return own;
     }
 
     _rebuild() {
         this._clear();
         const corner = this._settings.get_boolean('corner'), bar = this._settings.get_boolean('bar');
         const monitors = Main.layoutManager.monitors, primary = Main.layoutManager.primaryMonitor;
+        const size = this._settings.get_int('size') / 100;
         const topped = new Set();               // monitors with a button in a bar at the top, which need no floating one
         // Each part by itself: if a later version of another extension is made differently, the rest still works, and the report says what happened.
         const attempt = (what, then) => {
@@ -277,7 +366,7 @@ export default class DepthGadget extends Extension {
                 const top = one.geom?.position === St.Side.TOP, upright = [St.Side.LEFT, St.Side.RIGHT].includes(one.geom?.position);
                 if (upright || !(top ? corner : bar))
                     continue;
-                this._addToBar(one._rightBox, one.geom?.innerSize || one.height, top ? 'corner' : 'window list', one.monitor);
+                this._addToBar(one._rightBox, one.geom?.innerSize || one.height, top ? 'corner' : 'window list', one.monitor, top ? 'fits' : 'up');
                 if (top)
                     topped.add(one.monitor.index);
             }
@@ -285,12 +374,15 @@ export default class DepthGadget extends Extension {
         attempt("GNOME's Window List", () => {
             const lists = Main.extensionManager.lookup(WINDOW_LIST)?.stateObj?._windowLists;
             for (const list of bar && lists || [])
-                this._addToBar(list.get_first_child(), list.height, 'window list', list._monitor);
+                this._addToBar(list.get_first_child(), list.height, 'window list', list._monitor, 'up');
         });
         attempt('the top bar', () => {
-            if (!corner || taken || !primary || !Main.panel.visible || !Main.layoutManager.panelBox.visible && !primary.inFullscreen)
+            if (!corner || taken || !primary || !Main.panel.visible || !Main.layoutManager.panelBox.visible && !primary.inFullscreen) {
+                this._growBar(0);
                 return;
-            this._addToBar(Main.panel._rightBox, Main.panel.height, 'corner', primary);
+            }
+            const grows = this._settings.get_boolean('grow') && size > 1, own = this._growBar(grows ? size : 0);
+            this._addToBar(Main.panel._rightBox, own, 'corner', primary, grows ? 'grown' : 'fits');
             topped.add(primary.index);
         });
         attempt('the corner', () => {
@@ -310,7 +402,8 @@ export default class DepthGadget extends Extension {
     // topBar: the monitor has a button in its top bar. A full-screen program hides that bar, so this one takes over then, at the same place.
     _float(monitor, topBar) {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor, size = this._settings.get_int('size') / 100;
-        const high = topBar ? Main.panel.height : Math.round(HEIGHT * size * scale), wide = topBar ? Math.round(high * SHAPE) : Math.round(WIDTH * size * scale);
+        const inBar = topBar && this._inBars.find(one => one.what === 'corner' && one.monitor.index === monitor.index);      // the same size as that one
+        const high = inBar?.high ?? Math.max(1, Math.min(Math.round(HEIGHT * size * scale), monitor.height)), wide = inBar?.wide ?? Math.max(1, Math.min(Math.round(WIDTH * size * scale), monitor.width));
         // Beside the buttons of a full-size window. Where a top bar can come back, the place is chosen in _show()
         const connector = this._connector(monitor), virtual = connector.startsWith('Meta-'), holder = makeHolder(virtual);
         const button = makeButton(this, 'corner', () => monitor.index);
@@ -341,11 +434,12 @@ export default class DepthGadget extends Extension {
             const {holder, button, monitor, topBar, virtual, wide} = one, full = monitor.inFullscreen;
             if (virtual)
                 this._giveWay(one);
+            const inBar = Math.min(this._settings.get_int('bar-distance') * St.ThemeContext.get_for_stage(global.stage).scale_factor, monitor.width - wide);
             const beside = one.beside;          // _giveWay() may have changed it
             // On a VM's monitor without a window of this computer there is nothing to do for the button, and the mouse there belongs to the VM alone
             const needed = !virtual || piles(monitor.index).length > 0;
             holder.visible = needed && !Main.overview.visible && (full ? this._settings.get_boolean('fullscreen') : !(topBar && bar));
-            holder.set_position(monitor.x + monitor.width - wide - (topBar && full ? 0 : beside), monitor.y);
+            holder.set_position(monitor.x + monitor.width - wide - (topBar && full ? inBar : beside), monitor.y);
             holder.opacity = full && !button.hover ? 0 : 255;
         }
     }
@@ -390,7 +484,14 @@ export default class DepthGadget extends Extension {
         button.reactive = !over();
     }
 
-    // --- the report, for the settings window ---
+    // --- for the settings window ---
+
+    // What a change of the settings has led to, in words for a person: how large each button is that can be seen now
+    Sizes() {
+        const all = [...this._inBars.filter(one => !one.button._gone && one.button.mapped), ...this._floating.filter(one => one.holder.visible).map(one => ({...one, what: one.topBar ? 'corner' : 'screen without a top bar'}))];
+        return [...new Set(all.map(one => `${one.what} ${one.wide} × ${one.high}`))].join(', ');
+    }
+
 
     Report() {
         const lines = [`AmigaGadget ${this.metadata['version-name']}, GNOME ${Main.sessionMode.currentMode}, ${GLib.get_os_info('PRETTY_NAME')}`];

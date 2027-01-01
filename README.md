@@ -13,9 +13,9 @@ Click on at the same spot to go through all windows, fifty or more, in a steady 
 
 | System | File | How |
 |---|---|---|
-| Ubuntu 24.04 or newer, Debian 13 | [amigagadget_1.0.4_all.deb](https://github.com/hutsabode/AmigaGadget/raw/main/download/amigagadget_1.0.4_all.deb) | `sudo apt install ./amigagadget_*_all.deb`, then sign out and in once |
-| Other Linux with GNOME 46 or newer | [AmigaGadget-1.0.4-gnome.zip](https://github.com/hutsabode/AmigaGadget/raw/main/download/AmigaGadget-1.0.4-gnome.zip) | `gnome-extensions install AmigaGadget-*-gnome.zip`, sign out and in once, then `gnome-extensions enable depth-gadget@hutsabode` |
-| Windows 10 and 11 | [AmigaGadget-1.0.4-windows.zip](https://github.com/hutsabode/AmigaGadget/raw/main/download/AmigaGadget-1.0.4-windows.zip) | Unpack it where it may stay, and start *AmigaGadget.exe* |
+| Ubuntu 24.04 or newer, Debian 13 | [amigagadget_1.0.5_all.deb](https://github.com/hutsabode/AmigaGadget/raw/main/download/amigagadget_1.0.5_all.deb) | `sudo apt install ./amigagadget_*_all.deb`, then sign out and in once |
+| Other Linux with GNOME 46 or newer | [AmigaGadget-1.0.5-gnome.zip](https://github.com/hutsabode/AmigaGadget/raw/main/download/AmigaGadget-1.0.5-gnome.zip) | `gnome-extensions install AmigaGadget-*-gnome.zip`, sign out and in once, then `gnome-extensions enable depth-gadget@hutsabode` |
+| Windows 10 and 11 | [AmigaGadget-1.0.5-windows.zip](https://github.com/hutsabode/AmigaGadget/raw/main/download/AmigaGadget-1.0.5-windows.zip) | Unpack it where it may stay, and start *AmigaGadget.exe* |
 
 The Windows program has no paid signature, so Windows may warn about it. You can check the file against [SHA256SUMS](download/SHA256SUMS), or build it yourself.
 
@@ -30,7 +30,7 @@ If you have version 1.0.1 or older, when it was called Depth Gadget: just instal
 
 Minimized windows, and windows that are always on top, are left out. A dialog goes with its window.
 
-**Right-click the button** for the settings: which buttons, their size, and how far from the edge.
+**Right-click the button** for the settings: which buttons, their size, and how far from the edge. They count when you press **Apply**, or Enter in a field. A larger button makes GNOME's top bar higher, and rises above a bar at the bottom.
 
 ![Settings in Windows](pictures/windows.jpg)
 
@@ -44,7 +44,7 @@ Right-click the button, press **Copy**, and paste the text into a [new issue](ht
 ## Remove
 
 - Ubuntu: `sudo apt remove amigagadget`. With the zip: `gnome-extensions uninstall depth-gadget@hutsabode`.
-- Windows: untick *Start with Windows*, press *Quit*, and delete the file.
+- Windows: untick *Start with Windows*, press *Apply* and then *Quit*, and delete the file.
 
 ## Build
 

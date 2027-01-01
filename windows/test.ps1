@@ -20,4 +20,9 @@ $old = @(Get-Process 'Depth Gadget' -ErrorAction SilentlyContinue).Count; $new =
 $run = Get-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\Run
 "after the update: $old old and $new new running; starts with Windows: $($run.GetValue('AmigaGadget')) / old entry: '$($run.GetValue('Depth Gadget'))'"
 if ($old -ne 0 -or $new -ne 1 -or $run.GetValue('Depth Gadget') -or -not $run.GetValue('AmigaGadget')) { "BAD  the update"; $bad++ }
+# The size that was applied is still there after the program was ended and started again
+$size = { Add-Type -Name N -Namespace T -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string t); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w,int[] r);' -ErrorAction SilentlyContinue
+  $r = New-Object int[] 4; [void][T.N]::GetWindowRect([T.N]::FindWindow("DepthGadgetButton", "Front and back (corner)"), $r); $r[3] - $r[1] }
+$was = & $size; Stop-Process -Name AmigaGadget; Start-Sleep 1; Start-Process ".\AmigaGadget.exe" -ArgumentList /quiet; Start-Sleep 2; $is = & $size
+"after a restart: corner button $is high, before $was"; if ($is -ne $was -or $is -lt 55) { "BAD  the size after a restart"; $bad++ }
 exit $bad

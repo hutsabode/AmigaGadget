@@ -66,6 +66,29 @@ static void rounds(const WCHAR *title, int times) {
         wprintf(L"%ls %2d %ls%ls%ls\n", ok ? L"ok  " : L"BAD ", i, now, ok ? L"" : L" wanted ", ok ? L"" : want);
     }
 }
+/* The size: typing changes nothing, Apply and Enter change both buttons, a number that isn't possible changes nothing. At the end 175 stays, for the look after a restart in test.ps1 */
+static void size_is(const WCHAR *when, int percent, int base[2]) {
+    const WCHAR *names[] = {L"Front and back (corner)", L"Front and back (taskbar)"};
+    for (int i = 0; i < 2; i++) {
+        RECT r = {0}; HWND b = FindWindowW(L"DepthGadgetButton", names[i]);
+        if (!b) { wprintf(L"none %ls\n", names[i]); continue; }
+        GetWindowRect(b, &r); int h = r.bottom - r.top, want = base[i] * percent / 100, ok = base[i] ? abs(h - want) < 2 : 1;
+        if (!base[i]) base[i] = h;
+        bad += !ok; wprintf(L"%ls %ls: %ls %ld x %d%ls\n", ok ? L"ok  " : L"BAD ", when, names[i], r.right - r.left, h, IsWindowVisible(b) ? L"" : L" (hidden)");
+    }
+}
+static void sizes(HWND p) {
+    int base[2] = {0, 0}; WCHAR text[320]; HWND size = GetDlgItem(p, 103), line = GetWindow(GetDlgItem(p, 124), GW_HWNDNEXT);
+    size_is(L"at 100", 100, base);
+    SendMessageW(p, WM_APP, 0, 0); Sleep(300);                                          /* as when the program is started again: it opens its settings */
+    SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"1"); SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"17"); SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"175"); Sleep(600);
+    size_is(L"typed 175, not applied", 100, base); GetWindowTextW(line, text, 319); wprintf(L"  says: %ls\n", text);
+    SendMessageW(p, WM_COMMAND, 124, 0); Sleep(600); size_is(L"Apply", 175, base); GetWindowTextW(line, text, 319); wprintf(L"  says: %ls\n", text);
+    SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"20"); SendMessageW(p, WM_COMMAND, 1, 0); Sleep(600); size_is(L"Enter, 20", 20, base); GetWindowTextW(line, text, 319); wprintf(L"  says: %ls\n", text);
+    SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"0"); SendMessageW(p, WM_COMMAND, 124, 0); Sleep(600); size_is(L"0 changes nothing", 20, base); GetWindowTextW(line, text, 319); wprintf(L"  says: %ls\n", text);
+    SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"175"); SendMessageW(p, WM_COMMAND, 124, 0); Sleep(600); size_is(L"175 again", 175, base);
+    SendMessageW(size, WM_SETTEXT, 0, (LPARAM)L"300"); SendMessageW(p, WM_CLOSE, 0, 0); Sleep(600); size_is(L"closed without Apply", 175, base);
+}
 int wmain(int c, WCHAR **v) {
     SetProcessDPIAware();
     if (c > 7 && !wcscmp(v[1], L"win")) return window(v);
@@ -83,6 +106,7 @@ int wmain(int c, WCHAR **v) {
         PostMessageW(full, WM_CLOSE, 0, 0); Sleep(500);
         rounds(L"Front and back (taskbar)", 11);
     } else wprintf(L"no taskbar here\n");
+    sizes(p);
     SendMessageW(p, WM_COMMAND, 121, 0);                                                /* Debug report */
     static WCHAR text[60000];
     HWND box = NULL; for (HWND w = GetWindow(p, GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) if (GetWindowLongW(w, GWL_STYLE) & ES_MULTILINE && SendMessageW(w, WM_GETTEXTLENGTH, 0, 0) > 200) box = w;
