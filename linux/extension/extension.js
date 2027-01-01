@@ -25,6 +25,8 @@ const SHAPE = WIDTH / HEIGHT;                   // in a bar the height is given,
 const WINDOW_LIST = 'window-list@gnome-shell-extensions.gcampax.github.com';
 const PATH = '/org/gnome/Shell/Extensions/DepthGadget';
 const FACE = '<node><interface name="org.gnome.Shell.Extensions.DepthGadget"><method name="Report"><arg type="s" direction="out" name="text"/></method></interface></node>';
+const GAP = 12;                                 // between this button and the one of a VM, on a VM's monitor
+const COVER = 'virtual-virtman cover';          // the name of virtual-virtman's invisible layers, see _watchCovers()
 const LOG = 60;                                 // how many lines the report keeps
 
 // --- the windows -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -130,6 +132,7 @@ export default class DepthGadget extends Extension {
         this._inBars = [];                      // {button, what, monitor}
         this._later = 0;
         this._timers = new Set();
+        this._aside = new Map();                // for a VM's monitor: how far from the right edge the button is, if it had to give way
         const on = (what, signal, then) => this._ids.push([what, what.connect(signal, then)]);
         on(this._settings, 'changed', () => this._rebuild());
         // Monitors come and go, also those that virtual-virtman adds, and then GNOME and Dash to Panel make their bars anew.
@@ -145,11 +148,16 @@ export default class DepthGadget extends Extension {
         on(St.ThemeContext.get_for_stage(global.stage), 'notify::scale-factor', () => this._rebuildSoon());
         for (const signal of ['restacked', 'in-fullscreen-changed', 'window-entered-monitor', 'window-left-monitor'])
             on(global.display, signal, () => this._showSoon());
+        // On a VM's monitor the button goes with the last window. That is known only when GNOME has taken the closed one away, and nothing above tells when one is minimized
+        on(global.window_group, 'child-removed', () => this._showSoon());
+        for (const signal of ['minimize', 'unminimize'])
+            on(global.window_manager, signal, () => this._showSoon());
         for (const signal of ['showing', 'hidden'])
             on(Main.overview, signal, () => this._showSoon());
         for (const property of ['visible', 'y', 'translation-y'])
             on(Main.layoutManager.panelBox, `notify::${property}`, () => this._showSoon());
         on(global.workspace_manager, 'active-workspace-changed', () => this._showSoon());
+        this._watchCovers();
         this._bus = Gio.DBusExportedObject.wrapJSObject(FACE, this);
         this._bus.export(Gio.DBus.session, PATH);
         this._rebuild();
@@ -159,6 +167,7 @@ export default class DepthGadget extends Extension {
     disable() {
         for (const [what, id] of this._ids)
             what.disconnect(id);
+        this._unwatchCovers();
         for (const id of this._timers)
             GLib.source_remove(id);
         this._timers.clear();
@@ -303,15 +312,18 @@ export default class DepthGadget extends Extension {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor, size = this._settings.get_int('size') / 100;
         const high = topBar ? Main.panel.height : Math.round(HEIGHT * size * scale), wide = topBar ? Math.round(high * SHAPE) : Math.round(WIDTH * size * scale);
         // Beside the buttons of a full-size window. Where a top bar can come back, the place is chosen in _show()
-        const connector = this._connector(monitor), holder = makeHolder(connector.startsWith('Meta-'));
+        const connector = this._connector(monitor), virtual = connector.startsWith('Meta-'), holder = makeHolder(virtual);
         const button = makeButton(this, 'corner', () => monitor.index);
         button.set_size(wide, high);
         (holder.bin ?? holder).set_child(button);
         Main.layoutManager.addTopChrome(holder);
-        const beside = Math.min(this._settings.get_int('distance') * scale, monitor.width - wide);
+        // A VM's monitor can have a button of the VM's own at the usual place. This one goes to the left of it, because one on top of the other would take the mouse away from it.
+        // If the VM's button turned out to be wider or elsewhere, _aside knows the better place already, see _giveWay()
+        const usual = this._settings.get_int('distance') * scale + (virtual ? wide + GAP * scale : 0);
+        const beside = Math.min(virtual && this._aside.get(connector) || usual, monitor.width - wide);
         // Over a film or a game it is invisible until the mouse comes to its place
         button.connect('notify::hover', () => this._show());
-        this._floating.push({holder, button, monitor, topBar, connector, wide, beside});
+        this._floating.push({holder, button, monitor, topBar, connector, virtual, wide, high, beside});
     }
 
     _showSoon() {
@@ -325,12 +337,57 @@ export default class DepthGadget extends Extension {
     _show() {
         // The top bar can also be taken away by an extension or hide by itself. The button never needs it: then the floating one is there.
         const box = Main.layoutManager.panelBox, bar = Main.panel.visible && box.visible && box.y + box.translation_y + box.height > (Main.layoutManager.primaryMonitor?.y ?? 0) + 1;
-        for (const {holder, button, monitor, topBar, wide, beside} of this._floating) {
-            const full = monitor.inFullscreen;
-            holder.visible = !Main.overview.visible && (full ? this._settings.get_boolean('fullscreen') : !(topBar && bar));
+        for (const one of this._floating) {
+            const {holder, button, monitor, topBar, virtual, wide} = one, full = monitor.inFullscreen;
+            if (virtual)
+                this._giveWay(one);
+            const beside = one.beside;          // _giveWay() may have changed it
+            // On a VM's monitor without a window of this computer there is nothing to do for the button, and the mouse there belongs to the VM alone
+            const needed = !virtual || piles(monitor.index).length > 0;
+            holder.visible = needed && !Main.overview.visible && (full ? this._settings.get_boolean('fullscreen') : !(topBar && bar));
             holder.set_position(monitor.x + monitor.width - wide - (topBar && full ? 0 : beside), monitor.y);
             holder.opacity = full && !button.hover ? 0 : 255;
         }
+    }
+
+    // --- together with a VM's own windows ---
+    //
+    // While virtual-virtman shows programs of this computer on a VM's monitor, the VM can have windows of its own in front of them, and its own AmigaGadget is always in front. The VM draws those
+    // over everything of ours, but GNOME doesn't know them. So virtual-virtman puts an invisible layer over each of those places, among GNOME's windows, which sends the mouse to the VM. Our
+    // button is above all windows, so also above those layers: it took the mouse although the VM's button was what people saw there, and the mouse stopped at its edge.
+
+    // Follows those layers as they come, go and move.
+    _watchCovers() {
+        const watch = actor => {
+            if (actor.name === COVER)
+                actor.connectObject('notify::visible', () => this._showSoon(), 'notify::position', () => this._showSoon(), 'notify::size', () => this._showSoon(), this);
+        };
+        global.window_group.get_children().forEach(watch);
+        global.window_group.connectObject('child-added', (_group, actor) => watch(actor), this);
+    }
+
+    _unwatchCovers() {
+        global.window_group.disconnectObject(this);
+        global.window_group.get_children().forEach(actor => actor.name === COVER && actor.disconnectObject(this));
+    }
+
+    // Goes aside for a small window of the VM, such as its own button. Where something of the VM still lies over the button, the mouse goes through to it.
+    _giveWay(one) {
+        const {button, monitor, connector, wide, high} = one, gap = GAP * St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const covers = global.window_group.get_children().filter(actor => actor.name === COVER && actor.visible);
+        const over = () => {
+            const x = monitor.x + monitor.width - wide - one.beside;
+            return covers.find(c => c.x < x + wide && c.x + c.width > x && c.y < monitor.y + high && c.y + c.height > monitor.y);
+        };
+        // Once is enough for the VM's button. A second step is for a layer that is in two pieces. Never beyond the middle, or a row of small windows could push the button across the monitor
+        for (let i = 0; i < 2; i++) {
+            const cover = over(), beside = cover && monitor.x + monitor.width - cover.x + gap;
+            if (!cover || cover.width > 4 * wide || cover.height > 3 * high || beside > monitor.width / 2)
+                break;
+            one.beside = beside;
+            this._aside.set(connector, beside); // it stays there, also when the monitors change. Going back would only bring both together again
+        }
+        button.reactive = !over();
     }
 
     // --- the report, for the settings window ---
@@ -347,7 +404,7 @@ export default class DepthGadget extends Extension {
             for (const {button, what} of this._inBars.filter(one => one.monitor.index === monitor.index))
                 lines.push(`  button, ${what}: ${button._gone ? 'gone with its bar' : `${button.mapped ? 'seen' : 'NOT seen'}, at ${place(button)}`}`);
             for (const {holder, button, connector} of this._floating.filter(one => one.monitor.index === monitor.index))
-                lines.push(`  button, floating on ${connector}: ${holder.visible ? holder.opacity ? 'seen' : 'waits for the mouse' : 'not needed now'}${holder.visible ? `, at ${place(button)}` : ''}`);
+                lines.push(`  button, floating on ${connector}: ${holder.visible ? holder.opacity ? 'seen' : 'waits for the mouse' : 'not needed now'}${button.reactive ? '' : ', beneath a window of the VM, which gets the mouse'}${holder.visible ? `, at ${place(button)}` : ''}`);
             for (const members of piles(monitor.index)) {
                 const w = members.at(-1), r = w.get_frame_rect();
                 lines.push(`  ${name(w)}${members.length > 1 ? ` and ${members.length - 1} more of it` : ''}: ${r.width}x${r.height} at ${r.x},${r.y}${w.is_fullscreen() ? ', full screen' : isMaximized(w) ? ', maximized' : ''}${w.has_focus() ? ', has the keyboard' : ''}`);
