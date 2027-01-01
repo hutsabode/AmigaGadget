@@ -21,7 +21,7 @@
 #include <wchar.h>
 
 #define NAME L"AmigaGadget"
-#define VERSION L"1.0.2"
+#define VERSION L"1.0.3"
 #define BUTTON_CLASS L"DepthGadgetButton"
 #define SETTINGS_CLASS L"DepthGadgetSettings"
 #define FIRST_NAME L"Depth Gadget"              /* what it was called until 1.0.1. The settings are still kept under it, so that an update finds them */

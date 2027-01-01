@@ -216,17 +216,18 @@ export default class DepthGadget extends Extension {
     // --- where the buttons are ---
 
     _clear() {
-        for (const {button} of this._inBars) {
-            if (button._gone)                   // its bar was taken down, and the button with it
-                continue;
-            button.destroy();
+        // The lists are emptied first: a button that goes away tells that the mouse has left it, and _show() must not touch what is half gone
+        const bars = this._inBars, floating = this._floating;
+        this._inBars = [];
+        this._floating = [];
+        for (const {button} of bars) {
+            if (!button._gone)                  // otherwise its bar was taken down, and the button with it
+                button.destroy();
         }
-        for (const {holder} of this._floating) {
+        for (const {holder} of floating) {
             Main.layoutManager.removeChrome(holder);
             holder.destroy();
         }
-        this._inBars = [];
-        this._floating = [];
     }
 
     // Several things change at once when a monitor comes, and the bars need a moment to be made.
