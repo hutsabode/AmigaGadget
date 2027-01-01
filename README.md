@@ -1,6 +1,6 @@
 # AmigaGadget
 
-![The button](pictures/button.png)
+![Before: the calculator is in front. After one click on the button in the upper right corner: the file manager is in front](pictures/before-after.png)
 
 **The Amiga's front/back button, for Linux and Windows.** Each click sends the window in front to the back, and the next window of that screen is in front and has the keyboard.
 Click on at the same spot to go through all windows, fifty or more, in a steady order.
