@@ -5,6 +5,8 @@ function Picture($name) {
   [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $p.Save("$PWD\$name.png")
 }
 Set-Location "$PSScriptRoot\..\dist"
+# A window that GitHub leaves open on some of its machines
+Stop-Process -Name SystemPropertiesPerformance -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_OperatingSystem | ForEach-Object { "$($_.Caption) $($_.BuildNumber)" }
 "explorer: $((Get-Process explorer -ErrorAction SilentlyContinue).Count)"
 & .\test.exe "$PWD\Depth Gadget.exe"; $bad = $LASTEXITCODE

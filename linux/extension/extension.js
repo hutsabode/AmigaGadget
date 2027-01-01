@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Depth Gadget: the Amiga's front/back button for GNOME.
 //
 // Each click sends the window in front to the back of its monitor's pile, and the next one is in front and has the keyboard. Nothing else about the order changes, so clicking on and on

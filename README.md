@@ -57,3 +57,7 @@ GNOME 46 to 49 have not been tried yet.
 ## Thanks
 
 To the makers of the Amiga's Workbench. This project has no connection with the owners of the Amiga name.
+
+## Licence
+
+GPL 2 or later, see [LICENSE](LICENSE). Copyright 2027 hutsabode.

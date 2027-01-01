@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The settings of Depth Gadget. GNOME opens this in a process of its own, so the report comes from the extension over the session bus.
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';

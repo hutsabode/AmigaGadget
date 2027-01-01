@@ -10,6 +10,9 @@ install -Dm755 pkg/depth-gadget "$T/usr/bin/depth-gadget"
 install -Dm644 pkg/depth-gadget.desktop "$T/usr/share/applications/depth-gadget.desktop"
 install -Dm644 pkg/depth-gadget-first.desktop "$T/etc/xdg/autostart/depth-gadget-first.desktop"
 install -Dm644 pkg/depth-gadget.svg "$T/usr/share/icons/hicolor/scalable/apps/depth-gadget.svg"
+cp ../LICENSE "$E/LICENSE"
+mkdir -p "$T/usr/share/doc/depth-gadget"; printf 'Depth Gadget, copyright 2027 hutsabode\nhttps://github.com/hutsabode/depth-gadget\n\nGPL-2.0-or-later. The text is in /usr/share/common-licenses/GPL-2.\n' > "$T/usr/share/doc/depth-gadget/copyright"
+chmod 644 "$T/usr/share/doc/depth-gadget/copyright"
 cat > "$T/DEBIAN/control" <<C
 Package: depth-gadget
 Version: $V

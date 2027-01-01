@@ -5,4 +5,4 @@ cd "$(dirname "$0")"; mkdir -p ../dist
 x86_64-w64-mingw32-windres depth.rc -O coff -o /tmp/depth.res
 x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-cast-function-type -municode -mwindows -static -s depth.c /tmp/depth.res -o "../dist/Depth Gadget.exe" -ldwmapi -lgdi32 -ladvapi32
 V=$(sed -n 's/^#define VERSION L"\(.*\)"/\1/p' depth.c)
-(cd ../dist && python3 -m zipfile -c "depth-gadget-$V-windows.zip" "Depth Gadget.exe")
+(cd ../dist && python3 -m zipfile -c "depth-gadget-$V-windows.zip" "Depth Gadget.exe" ../LICENSE)
