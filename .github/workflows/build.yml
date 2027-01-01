@@ -23,3 +23,15 @@ jobs:
         with: {name: dist, path: dist}
       - run: windows/test.ps1
         shell: pwsh
+  downloads:
+    # Opens the page and every file that the README offers, without being signed in, as a visitor does
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          page=https://github.com/hutsabode/AmigaGadget
+          curl -fsSL -o /dev/null -w "%{http_code} the page\n" $page
+          curl -fsSL $page/raw/main/README.md > README.md
+          curl -fsSL -O $page/raw/main/download/SHA256SUMS
+          for link in $(grep -o "https://[^)]*/raw/main/download/[^)]*" README.md); do curl -fsSL -O $link; done
+          sha256sum -c SHA256SUMS
