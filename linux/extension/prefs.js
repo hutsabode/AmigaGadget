@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The settings of Depth Gadget. GNOME opens this in a process of its own, so the report comes from the extension over the session bus.
+// The settings of AmigaGadget. GNOME opens this in a process of its own, so the report comes from the extension over the session bus.
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -33,7 +33,7 @@ export default class DepthGadgetPreferences extends ExtensionPreferences {
                 [said] = Gio.DBus.session.call_sync('org.gnome.Shell', '/org/gnome/Shell/Extensions/DepthGadget', 'org.gnome.Shell.Extensions.DepthGadget', 'Report',
                     null, null, Gio.DBusCallFlags.NONE, 5000, null).deepUnpack();
             } catch (e) {
-                said = `Depth Gadget ${this.metadata['version-name']} does not run in GNOME now. After installing it, sign out and in once.\n${e.message}`;
+                said = `AmigaGadget ${this.metadata['version-name']} does not run in GNOME now. After installing it, sign out and in once.\n${e.message}`;
             }
             text.buffer.text = said;
             scrolled.visible = true;

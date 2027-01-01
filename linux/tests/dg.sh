@@ -5,7 +5,7 @@ mountpoint -q $R/proc || { mount -t proc proc $R/proc; mount --bind /dev $R/dev;
 grep -q ^u: $R/etc/passwd || chroot $R useradd -m -u 1000 u
 E=$R/usr/share/gnome-shell/extensions; rm -rf $E/depth-gadget@hutsabode; mkdir -p $R/opt/sim $R/run/user/1000 $R/home/u/Desktop
 cp -r $HERE/../../linux/extension $E/depth-gadget@hutsabode; chroot $R glib-compile-schemas /usr/share/gnome-shell/extensions/depth-gadget@hutsabode/schemas
-[ -n "$DEB" ] && { rm -rf $E/depth-gadget@hutsabode; cp $HERE/../../dist/*.deb $R/tmp/; chroot $R sh -c "dpkg -i --force-depends /tmp/depth-gadget*.deb"; }
+[ -n "$DEB" ] && { rm -rf $E/depth-gadget@hutsabode; cp $HERE/../../dist/amigagadget*.deb $R/tmp/; chroot $R sh -c "dpkg -i --force-depends /tmp/amigagadget*.deb"; }
 cp $HERE/*.py $HERE/dgsess.sh $R/opt/sim/
 rm -rf $R/run/user/1000/* $R/run/user/1000/.mutter* $R/tmp/.X* $R/home/u/.config/dconf; mkdir -p $R/tmp/.X11-unix; chmod 1777 $R/tmp $R/tmp/.X11-unix
 chown -R 1000:1000 $R/run/user/1000 $R/home/u; chmod 700 $R/run/user/1000

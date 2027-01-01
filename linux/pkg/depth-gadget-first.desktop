@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Depth Gadget, turned on at the first sign-in
-Exec=depth-gadget --first-time
-OnlyShowIn=GNOME;
-NoDisplay=true

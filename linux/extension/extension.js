@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Depth Gadget: the Amiga's front/back button for GNOME.
+// AmigaGadget: the Amiga's front/back button for GNOME.
 //
 // Each click sends the window in front to the back of its monitor's pile, and the next one is in front and has the keyboard. Nothing else about the order changes, so clicking on and on
 // at the same spot goes through all windows in a steady order and then starts over.
+//
+// Its first name was Depth Gadget. The inner names keep that, so that an update finds the settings and there are never two of it.
 //
 // On Wayland only the desktop itself can change the order of other programs' windows, so this has to be an extension of GNOME and can't be a program by itself.
 //
@@ -333,7 +335,7 @@ export default class DepthGadget extends Extension {
     // --- the report, for the settings window ---
 
     Report() {
-        const lines = [`Depth Gadget ${this.metadata['version-name']}, GNOME ${Main.sessionMode.currentMode}, ${GLib.get_os_info('PRETTY_NAME')}`];
+        const lines = [`AmigaGadget ${this.metadata['version-name']}, GNOME ${Main.sessionMode.currentMode}, ${GLib.get_os_info('PRETTY_NAME')}`];
         const have = (this._settings.settings_schema.list_keys()).map(key => `${key}=${this._settings.get_value(key).print(false)}`);
         lines.push(`Settings: ${have.join(', ')}`);
         const others = Main.extensionManager.getUuids().filter(id => Main.extensionManager.lookup(id)?.stateObj && id !== this.uuid);

@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Depth Gadget
+Name=AmigaGadget
 Comment=The Amiga's front/back button for your windows
-Exec=depth-gadget
-Icon=depth-gadget
+Exec=amigagadget
+Icon=amigagadget
 Categories=Utility;Settings;
 Keywords=amiga;window;front;back;next;
 OnlyShowIn=GNOME;

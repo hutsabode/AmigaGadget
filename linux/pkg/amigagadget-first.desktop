@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=AmigaGadget, turned on at the first sign-in
+Exec=amigagadget --first-time
+OnlyShowIn=GNOME;
+NoDisplay=true

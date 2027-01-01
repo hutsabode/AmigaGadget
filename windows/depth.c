@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Depth Gadget: the Amiga's front/back button for Windows 10 and 11.
+/* AmigaGadget: the Amiga's front/back button for Windows 10 and 11.
  *
  * Each click sends the window in front to the back of its monitor's pile, and the next one is in front and has the keyboard. Clicking on and on at the same spot goes through all windows
  * in a steady order and then starts over. The program for Ubuntu (linux/extension/extension.js) does the same and has the same settings.
@@ -20,10 +20,12 @@
 #include <stdio.h>
 #include <wchar.h>
 
-#define VERSION L"1.0.1"
+#define NAME L"AmigaGadget"
+#define VERSION L"1.0.2"
 #define BUTTON_CLASS L"DepthGadgetButton"
 #define SETTINGS_CLASS L"DepthGadgetSettings"
-#define KEY L"Software\\Depth Gadget"
+#define FIRST_NAME L"Depth Gadget"              /* what it was called until 1.0.1. The settings are still kept under it, so that an update finds them */
+#define KEY L"Software\\" FIRST_NAME
 #define RUN L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define WIDE 52                                 /* the corner button at 100 %, in pixels of an unenlarged screen */
 #define HIGH 34
@@ -348,15 +350,15 @@ static void save(void) {
     for (int i = 0; i < SETTINGS; i++) RegSetKeyValueW(HKEY_CURRENT_USER, KEY, names[i], REG_DWORD, &settings[i], sizeof settings[i]);
 }
 
-static int starts(void) { return !RegGetValueW(HKEY_CURRENT_USER, RUN, L"Depth Gadget", RRF_RT_REG_SZ, NULL, NULL, NULL); }
+static int starts(void) { return !RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, NULL, NULL, NULL); }
 
 static void set_start(int on) {
     WCHAR path[MAX_PATH], line[MAX_PATH + 16];
-    if (!on) { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, L"Depth Gadget"); return; }
+    if (!on) { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME); return; }
     GetModuleFileNameW(NULL, path, MAX_PATH);
     _snwprintf(line, MAX_PATH + 15, L"\"%ls\" /quiet", path);
     line[MAX_PATH + 15] = 0;
-    RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"Depth Gadget", REG_SZ, line, (DWORD)((wcslen(line) + 1) * sizeof *line));
+    RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ, line, (DWORD)((wcslen(line) + 1) * sizeof *line));
 }
 
 typedef struct { WCHAR text[60000]; int at; } Report;
@@ -396,7 +398,7 @@ static const WCHAR *make_report(void) {
     LONG (WINAPI *ask)(OSVERSIONINFOW *) = (void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
     memset(&r, 0, sizeof r);
     if (ask) ask(&v);
-    say(&r, L"Depth Gadget " VERSION L", Windows %lu.%lu build %lu\r\nSettings:", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+    say(&r, NAME L" " VERSION L", Windows %lu.%lu build %lu\r\nSettings:", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
     for (int i = 0; i < SETTINGS; i++) say(&r, L" %ls=%d", names[i], settings[i]);
     say(&r, L" StartWithWindows=%d\r\n\r\n", starts());
     EnumDisplayMonitors(NULL, NULL, tell_monitor, (LPARAM)&r);
@@ -539,22 +541,38 @@ static LRESULT CALLBACK panel_proc(HWND w, UINT message, WPARAM a, LPARAM b) {
     return DefWindowProcW(w, message, a, b);
 }
 
+/* It runs already. If that is the same file, this start only opens its settings. If it is another file, such as the version before an update, that one is ended and this one takes its place, so
+ * there are never two buttons. Returns whether this one shall go on. */
+static int took_over(void) {
+    HWND other = FindWindowW(SETTINGS_CLASS, NULL);
+    DWORD process = 0, length = MAX_PATH;
+    WCHAR mine[MAX_PATH] = L"", theirs[MAX_PATH] = L"";
+    if (!other) return 0;
+    GetWindowThreadProcessId(other, &process);
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, process);
+    GetModuleFileNameW(NULL, mine, MAX_PATH);
+    if (h && QueryFullProcessImageNameW(h, 0, theirs, &length) && _wcsicmp(mine, theirs)) {
+        PostMessageW(other, WM_COMMAND, ID_QUIT, 0);            /* the same as its button Quit */
+        if (WaitForSingleObject(h, 5000) == WAIT_OBJECT_0) { CloseHandle(h); return 1; }
+    }
+    if (h) CloseHandle(h);
+    AllowSetForegroundWindow(process);
+    PostMessageW(other, WM_APP, 0, 0);
+    return 0;
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE unused, LPWSTR words_given, int show) {
     (void)unused; (void)show;
     me = instance;
     DWORD known;
     int first = !asked(KEY, names[CORNER], &known);
     CreateMutexW(NULL, FALSE, L"DepthGadget.hutsabode");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {               /* it runs already, so this only opens its settings */
-        HWND other = FindWindowW(SETTINGS_CLASS, NULL);
-        DWORD process;
-        if (other) {
-            GetWindowThreadProcessId(other, &process);
-            AllowSetForegroundWindow(process);
-            PostMessageW(other, WM_APP, 0, 0);
-        }
-        return 0;
-    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS && !took_over()) return 0;
+    /* Until 1.0.1 it started with Windows under its first name. And the file may be another one since an update. */
+    if (!RegGetValueW(HKEY_CURRENT_USER, RUN, FIRST_NAME, RRF_RT_REG_SZ, NULL, NULL, NULL)) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, FIRST_NAME);
+        set_start(1);
+    } else if (starts()) set_start(1);
     load();
     if (first) { save(); set_start(1); }
     HICON icon = LoadIconW(me, MAKEINTRESOURCEW(1));
@@ -565,7 +583,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE unused, LPWSTR words_given, in
     RegisterClassW(&window);
     POINT zero = {0, 0};
     int dpi = dpi_of(MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY));
-    if (!CreateWindowExW(0, SETTINGS_CLASS, L"Depth Gadget", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, PX(740), PX(620), NULL, NULL, me, NULL)) return 1;
+    if (!CreateWindowExW(0, SETTINGS_CLASS, NAME, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, PX(740), PX(620), NULL, NULL, me, NULL)) return 1;
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT);
     place_buttons();
     if (first || !wcsstr(words_given, L"/quiet")) show_settings();

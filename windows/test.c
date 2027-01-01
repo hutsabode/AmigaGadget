@@ -1,4 +1,4 @@
-/* Tries Depth Gadget.exe with real windows of other processes and real mouse clicks: test.exe "path to Depth Gadget.exe". Says ok or BAD for each step, and returns how many were bad. */
+/* Tries AmigaGadget.exe with real windows of other processes and real mouse clicks: test.exe "path to AmigaGadget.exe". Says ok or BAD for each step, and returns how many were bad. */
 #define UNICODE
 #define _UNICODE
 #define _WIN32_WINNT 0x0A00
